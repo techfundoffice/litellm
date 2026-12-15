@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { getProxyBaseUrl } from "@/components/networking";
 import { Globe, Orbit } from "./components/Globe";
 import { HUB_CSS } from "./components/styles";
-import { HUB_FALLBACK, HUB_GROUP, HUB_KEY_ALIAS, type ChatResult, useFreeHub } from "./hooks/useFreeHub";
+import { HUB_FALLBACK, HUB_GROUP, HUB_KEY_ALIAS, type ChatResult, hubRoute, useFreeHub } from "./hooks/useFreeHub";
 
 type TrafficRow = { id: string; at: string; model: string; network: string; latencyMs: number; status: string; ok: boolean };
 
@@ -166,7 +166,7 @@ export default function FreeAiHubView({ accessToken }: { accessToken: string | n
                 <Orbit index={i} active={playing} />
                 <span>{m.name}</span>
                 <span className="fah-muted">
-                  {m.provider} · {m.inGroup ? HUB_GROUP : "fallback"}
+                  {m.provider} · {hubRoute(m) === "group" ? HUB_GROUP : hubRoute(m)}
                 </span>
               </button>
             ))}
@@ -243,7 +243,7 @@ export default function FreeAiHubView({ accessToken }: { accessToken: string | n
           </div>
           <div className="fah-metrics">
             {hub.models.slice(0, 5).map((m) => (
-              <div key={m.name}><span>{m.provider}</span><span>{m.inGroup ? "open" : "fallback"}</span></div>
+              <div key={m.name}><span>{m.provider}</span><span>{hubRoute(m) === "group" ? "open" : hubRoute(m)}</span></div>
             ))}
           </div>
         </section>

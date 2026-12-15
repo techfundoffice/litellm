@@ -37,8 +37,19 @@ export function providerLabel(apiBase: string, upstream: string): string {
   if (s.includes("groq")) return "Groq";
   if (s.includes("cerebras")) return "Cerebras";
   if (s.includes("ovh")) return "OVHcloud";
+  if (s.includes("aihorde") || s.includes("koboldcpp")) return "AI Horde";
   return upstream.split("/")[0] || "custom";
 }
+
+/** How a hub model is reached: inside the free-auto group, as the group's fallback, or only when called by name. */
+export type HubRoute = "group" | "fallback" | "direct";
+
+export function hubRoute(m: Pick<HubModel, "name" | "inGroup">): HubRoute {
+  if (m.inGroup) return "group";
+  return m.name === HUB_FALLBACK ? "fallback" : "direct";
+}
+
+const deploymentKey = (upstream: string, apiBase: string) => upstream + "|" + apiBase;
 
 function authHeaders(accessToken: string): Record<string, string> {
   return { "Content-Type": "application/json", [getGlobalLitellmHeaderName()]: `Bearer ${accessToken}` };
@@ -73,17 +84,27 @@ export function useFreeHub(accessToken: string | null) {
     const ids = new Set(
       ((available?.data as Json[] | undefined) ?? []).map((m) => String(m.id ?? "")).filter(isFreeModel),
     );
-    const rows = new Map<string, HubModel>();
-    let inGroup = 0;
-    for (const entry of (info?.data as Json[] | undefined) ?? []) {
-      const name = String(entry.model_name ?? "");
+    const entries = (info?.data as Json[] | undefined) ?? [];
+    const readParams = (entry: Json) => {
       const lp = (entry.litellm_params as Json | undefined) ?? {};
-      const upstream = String(lp.model ?? "").replace(/^openai\//, "");
-      const apiBase = String(lp.api_base ?? "");
-      if (name === HUB_GROUP) {
-        inGroup += 1;
-        continue;
-      }
+      return {
+        lp,
+        upstream: String(lp.model ?? "").replace(/^openai\//, ""),
+        apiBase: String(lp.api_base ?? ""),
+      };
+    };
+    // Deployments that actually sit inside the free-auto group, keyed by upstream model + api base.
+    const groupDeployments = new Set<string>();
+    for (const entry of entries) {
+      if (String(entry.model_name ?? "") !== HUB_GROUP) continue;
+      const { upstream, apiBase } = readParams(entry);
+      groupDeployments.add(deploymentKey(upstream, apiBase));
+    }
+    const rows = new Map<string, HubModel>();
+    for (const entry of entries) {
+      const name = String(entry.model_name ?? "");
+      const { lp, upstream, apiBase } = readParams(entry);
+      if (name === HUB_GROUP) continue;
       if (!isFreeModel(name)) continue;
       ids.add(name);
       rows.set(name, {
@@ -92,7 +113,7 @@ export function useFreeHub(accessToken: string | null) {
         upstream,
         apiBase,
         rpm: typeof lp.rpm === "number" ? lp.rpm : null,
-        inGroup: name !== HUB_FALLBACK,
+        inGroup: name !== HUB_FALLBACK && groupDeployments.has(deploymentKey(upstream, apiBase)),
       });
     }
     for (const id of ids) {
@@ -100,7 +121,7 @@ export function useFreeHub(accessToken: string | null) {
         rows.set(id, { name: id, provider: providerLabel("", id), upstream: id, apiBase: "", rpm: null, inGroup: false });
       }
     }
-    setGroupSize(inGroup);
+    setGroupSize(entries.filter((entry) => String(entry.model_name ?? "") === HUB_GROUP).length);
     setModels([...rows.values()].sort((a, b) => Number(b.inGroup) - Number(a.inGroup) || a.name.localeCompare(b.name)));
     const key = ((keys?.keys as Json[] | undefined) ?? [])[0];
     setKeySpend(key && typeof key.spend === "number" ? key.spend : null);
